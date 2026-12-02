@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from enum import Enum
 from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 
 import streamlit as st
-from utils import model
+from utils import i18n, model
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -36,6 +37,25 @@ def pct_change(new: float, old: float) -> float:
 
 def signed_pct(value: float) -> str:
     return f"{value:+.1f}%"
+
+
+def product_description(product: str) -> str:
+    return i18n.PRODUCT_DESCRIPTIONS[product]
+
+
+def describe_levers(levers: model.Levers) -> str:
+    parts = [f"价格 {levers.price_change:+d}%" if levers.price_change else "按标价"]
+    if levers.promo_discount:
+        start, end = (
+            i18n.option_label("window", model.WEEK_LABELS[week])
+            for week in levers.promo_window
+        )
+        window = start if start == end else f"{start}–{end}"
+        parts.append(f"{window} 促销减 {levers.promo_discount}%")
+    parts.append(f"每周营销 {levers.marketing:g} 千美元")
+    if levers.supply != 100:
+        parts.append(f"供货量为计划的 {levers.supply}%")
+    return " · ".join(parts)
 
 
 # Widget keys of the levers. They're bound to the URL, so every scenario is a link.
@@ -114,21 +134,34 @@ def card_header(
     return controls
 
 
-def default_scenarios(product: str) -> list[tuple[str, model.Levers]]:
+class ExampleScenario(Enum):
+    PLAN = ("Plan", "基准计划")
+    HOLIDAY_PROMO = ("Holiday promo", "节日促销")
+    PREMIUM_PRICE = ("Premium price", "高价策略")
+
+
+def scenario_name(name: str | ExampleScenario) -> str:
+    return name.value[1] if isinstance(name, ExampleScenario) else name
+
+
+def default_scenarios(product: str) -> list[tuple[str | ExampleScenario, model.Levers]]:
     """Example scenarios for a product line, so the comparison page isn't empty."""
     levers = model.Levers(product=product, marketing=model.PRODUCTS[product].marketing)
     spend = model.PRODUCTS[product].marketing
     return [
-        ("Plan", levers),
+        (ExampleScenario.PLAN, levers),
         (
-            "Holiday promo",
+            ExampleScenario.HOLIDAY_PROMO,
             replace(levers, promo_discount=20, marketing=spend * 1.4, supply=115),
         ),
-        ("Premium price", replace(levers, price_change=8, marketing=spend * 1.2)),
+        (
+            ExampleScenario.PREMIUM_PRICE,
+            replace(levers, price_change=8, marketing=spend * 1.2),
+        ),
     ]
 
 
-def saved_scenarios(product: str) -> list[tuple[str, model.Levers]]:
+def saved_scenarios(product: str) -> list[tuple[str | ExampleScenario, model.Levers]]:
     """The scenarios saved for ``product`` in this session, in the order saved."""
     scenarios = st.session_state.setdefault("scenarios", {})
     if product not in scenarios:
@@ -136,29 +169,31 @@ def saved_scenarios(product: str) -> list[tuple[str, model.Levers]]:
     return scenarios[product]
 
 
-@st.dialog("Save scenario", icon=":material/bookmark_add:")
+@st.dialog("保存场景", icon=":material/bookmark_add:")
 def save_scenario_dialog(levers: model.Levers) -> None:
     summary = model.simulate(levers).summary
-    st.caption(levers.describe())
+    st.caption(describe_levers(levers))
     st.markdown(
-        f"Median profit **{money(summary.profit)}** on **{money(summary.revenue)}** "
-        f"revenue, with a **{summary.stockout_risk:.0%}** stockout risk."
+        (
+            f"利润中位数为 **{money(summary.profit)}**，营收中位数为 "
+            f"**{money(summary.revenue)}**，缺货风险为 **{summary.stockout_risk:.0%}**。"
+        )
     )
     # A form submits on Enter or on the button, with the name already applied.
     with st.form("save_scenario_form", border=False):
         name = st.text_input(
-            "Name",
-            placeholder="For example, Black Friday push",
+            "场景名称",
+            placeholder="例如：黑五促销",
             max_chars=40,
             required=True,
             key="scenario_name",
         )
         submitted = st.form_submit_button(
-            "Save", type="primary", icon=":material/check:", key="save_confirm"
+            "保存", type="primary", icon=":material/check:", key="save_confirm"
         )
     if submitted and name.strip():
         saved_scenarios(levers.product).append((name.strip(), levers))
-        st.toast(f"Saved **{name.strip()}**", icon=":material/bookmark_added:")
+        st.toast(f"已保存 **{name.strip()}**", icon=":material/bookmark_added:")
         st.rerun()
 
 
@@ -176,65 +211,72 @@ def brief(levers: model.Levers) -> list[tuple[str, str]]:
 
     profit_change = pct_change(summary.profit, plan.profit)
     if abs(profit_change) < 0.5:
-        headline = f"Profit is in line with plan at **{money(summary.profit)}**"
+        headline = f"利润与计划基本一致，为 **{money(summary.profit)}**"
     else:
-        direction = "up" if profit_change > 0 else "down"
+        direction = "增加" if profit_change > 0 else "减少"
         color = "green" if profit_change > 0 else "red"
         headline = (
-            f"Profit is :{color}[**{direction} {abs(profit_change):.1f}%**] vs. plan "
-            f"at **{money(summary.profit)}**"
+            f"利润为 **{money(summary.profit)}**，较计划"
+            f":{color}[**{direction} {abs(profit_change):.1f}%**]"
         )
     p10, p90 = np.percentile(forecast.outcomes["units"], [10, 90])
     lines.append(
         (
             ":material/insights:",
-            f"{headline}. The median season sells **{summary.units:,.0f} units** "
-            f"(80% range {p10:,.0f}–{p90:,.0f}).",
+            (
+                f"{headline}。销售季销量中位数为 **{summary.units:,.0f} 件**"
+                f"（80% 区间为 {p10:,.0f}–{p90:,.0f} 件）。"
+            ),
         )
     )
 
     if levers.promo_discount:
         without = model.simulate(replace(levers, promo_discount=0)).summary
         promo_effect = summary.profit - without.profit
-        start, end = (model.WEEK_LABELS[week] for week in levers.promo_window)
-        window = start if start == end else f"{start} to {end}"
+        start, end = (
+            i18n.option_label("window", model.WEEK_LABELS[week])
+            for week in levers.promo_window
+        )
+        window = start if start == end else f"{start}至{end}"
         verdict = (
-            "pays for its discount"
-            if promo_effect > 0
-            else "doesn't pay for its discount: part of its lift is demand pulled "
-            "forward from the following weeks"
+            "新增销量足以弥补折扣成本。" if promo_effect > 0 else "新增销量未能弥补折扣成本，部分需求来自后续周的提前购买。"
         )
         lines.append(
             (
                 ":material/sell:",
-                f"The **{levers.promo_discount}% promo** ({window}) changes profit by "
-                f"**{signed_money(promo_effect)}**. It {verdict}.",
+                (
+                    f"{window}的 **{levers.promo_discount}% 促销折扣**使利润变化 "
+                    f"**{signed_money(promo_effect)}**。{verdict}"
+                ),
             )
         )
 
     if summary.stockout_weeks:
-        weeks = ", ".join(model.WEEK_LABELS[week] for week in summary.stockout_weeks)
+        weeks = "、".join(
+            i18n.option_label("window", model.WEEK_LABELS[week])
+            for week in summary.stockout_weeks
+        )
         lines.append(
             (
                 ":material/inventory_2:",
-                f"Demand likely outruns supply in the weeks of **{weeks}**. The "
-                f"median season leaves **{summary.lost_units:,.0f} units** of demand "
-                "unmet.",
+                (
+                    f"以 **{weeks}** 为起始日的周，需求可能超过供货量。"
+                    f"销售季未满足需求的中位数为 **{summary.lost_units:,.0f} 件**。"
+                ),
             )
         )
     elif summary.stockout_risk >= 0.25:
         lines.append(
             (
                 ":material/inventory_2:",
-                f"There's a **{summary.stockout_risk:.0%} chance** of selling out in "
-                "at least one week.",
+                f"至少有一周缺货的概率为 **{summary.stockout_risk:.0%}**。",
             )
         )
     else:
         lines.append(
             (
                 ":material/inventory_2:",
-                "Supply covers demand in almost every simulated season.",
+                "在几乎所有模拟销售季中，供货都能满足需求。",
             )
         )
 
@@ -242,7 +284,7 @@ def brief(levers: model.Levers) -> list[tuple[str, str]]:
     lines.append(
         (
             ":material/flag:",
-            f"**{beat:.0%} chance** that revenue reaches the **{money(target)}** target.",
+            f"达到 **{money(target)}** 营收目标的概率为 **{beat:.0%}**。",
         )
     )
 
@@ -259,16 +301,18 @@ def brief(levers: model.Levers) -> list[tuple[str, str]]:
         lines.append(
             (
                 ":material/lightbulb:",
-                f"Biggest single upside: set **{top['lever'].lower()} to {setting}** "
-                f"for **{signed_money(top['profit'])}** of median profit.",
+                (
+                    f"最有效的单项调整是将 **{i18n.lever_name(top['lever'])}**设为 "
+                    f"**{i18n.lever_setting(setting)}**，利润中位数可增加 "
+                    f"**{signed_money(top['profit'])}**。"
+                ),
             )
         )
     else:
         lines.append(
             (
                 ":material/lightbulb:",
-                "No single lever move adds meaningful profit: this scenario is close "
-                "to the best these levers allow.",
+                "当前场景已接近这些参数能达到的最佳结果，单项调整的利润增幅有限。",
             )
         )
     return lines

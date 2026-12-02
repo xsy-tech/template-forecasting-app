@@ -9,7 +9,7 @@ one cached simulation per scenario, so a lever change computes it once.
 from typing import Literal
 
 import numpy as np
-from utils import charts, model, ui
+from utils import charts, i18n, model, ui
 
 import streamlit as st
 
@@ -18,33 +18,32 @@ FAN_HEIGHT = 380
 CARD_HEIGHT = 270
 KPIS: dict[str, tuple[str, str, str, Literal["line", "bar", "area"], str]] = {
     "units": (
-        "Units sold",
+        "销量",
         ":material/shopping_bag:",
         "sales_p50",
         "bar",
-        "Median (P50) units sold over the 26 weeks, capped by supply.",
+        "未来 26 周销量的中位数（P50），销量受供货量限制。",
     ),
     "revenue": (
-        "Revenue",
+        "营收",
         ":material/payments:",
         "revenue_p50",
         "area",
-        "Median (P50) season revenue, after promo discounts.",
+        "扣除促销折扣后的销售季营收中位数（P50）。",
     ),
     "profit": (
-        "Profit",
+        "利润",
         ":material/savings:",
         "profit_p50",
         "area",
-        "Median (P50) revenue minus product cost and marketing spend.",
+        "营收减去商品成本和营销支出后的中位数（P50）。",
     ),
     "stockout_risk": (
-        "Stockout risk",
+        "缺货风险",
         ":material/inventory_2:",
         "stockout_risk",
         "bar",
-        "Share of simulated seasons where demand outruns supply in at least one "
-        "week. The sparkline shows the risk per week.",
+        "至少一周需求超过供货量的模拟销售季占比。迷你图显示每周的风险。",
     ),
 }
 
@@ -59,7 +58,7 @@ def kpi_card(kpi: str, levers: model.Levers) -> None:
     if kpi == "stockout_risk":
         value = f"{current.stockout_risk:.0%}"
         change = (current.stockout_risk - plan.stockout_risk) * 100
-        delta = f"{change:+.0f} pts"
+        delta = f"{change:+.0f} 个百分点"
     else:
         value = (
             f"{current.units:,.0f}"
@@ -72,14 +71,14 @@ def kpi_card(kpi: str, levers: model.Levers) -> None:
     st.metric(
         label,
         value,
-        "On plan" if on_plan else delta,
+        "与计划一致" if on_plan else delta,
         delta_color="gray"
         if on_plan
         else "inverse"
         if kpi == "stockout_risk"
         else "normal",
         delta_arrow="off" if on_plan else "auto",
-        delta_description=None if on_plan else "vs. plan",
+        delta_description=None if on_plan else "较计划",
         icon=icon,
         chart_data=forecast.weekly[column],
         chart_type=chart_type,
@@ -94,15 +93,17 @@ def fan_card(levers: model.Levers) -> None:
     """The weekly forecast with its own Units / Revenue control."""
     with st.container(border=True, height="stretch"):
         controls = ui.card_header(
-            "Weekly forecast",
-            f"Median and 50% / 80% ranges of {levers.simulations:,} simulated seasons",
+            "每周预测",
+            f"{levers.simulations:,} 次销售季模拟的中位数和 50% / 80% 区间",
         )
+        labels = {"Units": "销量", "Revenue": "营收"}
         metric = controls.segmented_control(
-            "Measure",
-            ["Units", "Revenue"],
+            "指标",
+            labels,
             default="Units",
             required=True,
             key="fan_metric",
+            format_func=labels.__getitem__,
             label_visibility="collapsed",
         )
         with st.skeleton(height=FAN_HEIGHT):
@@ -116,8 +117,8 @@ def fan_card(levers: model.Levers) -> None:
                 ),
                 height=FAN_HEIGHT,
                 alt=(
-                    f"Weekly {metric.lower()} forecast for {levers.product.lower()} "
-                    "with uncertainty bands, recent actuals, and last year"
+                    f"{i18n.PRODUCT_NAMES[levers.product]}每周"
+                    f"{'销量' if metric == 'Units' else '营收'}预测，含预测区间、近期实绩和去年同期数据"
                 ),
             )
 
@@ -138,7 +139,7 @@ def outcomes_chart(levers: model.Levers) -> None:
     st.echarts_chart(
         charts.outcome_histogram(forecast.outcomes, target),
         height=CARD_HEIGHT,
-        alt=f"Distribution of simulated season revenue against the {ui.money(target)} target",
+        alt=f"模拟销售季营收分布及 {ui.money(target)} 营收目标",
     )
 
 
@@ -147,7 +148,7 @@ def tornado_chart(levers: model.Levers) -> None:
     st.echarts_chart(
         charts.tornado(model.sensitivity(levers)),
         height=CARD_HEIGHT,
-        alt="Change in median season profit when each lever moves down or up",
+        alt="上调或下调各项参数对销售季利润中位数的影响",
     )
 
 
@@ -161,10 +162,9 @@ with fan_col:
     fan_card(levers)
 with brief_col.container(border=True, height="stretch"):
     ui.card_header(
-        "Forecast brief",
-        "What the simulations say about this scenario",
-        help="Computed from the same simulations as the charts: the plan, this "
-        "scenario without its promo, and the lever sensitivity.",
+        "预测摘要",
+        "当前场景的模拟结果解读",
+        help="与图表使用相同的模拟数据，包含基准计划、取消促销的场景和参数敏感性分析。",
     )
     with st.skeleton(height=FAN_HEIGHT - 20):
         brief_body(levers)
@@ -174,19 +174,20 @@ with outcomes_col.container(border=True, height="stretch"):
     target = model.revenue_target(levers)
     beat = float(np.mean(model.simulate(levers).outcomes["revenue"] >= target))
     ui.card_header(
-        "Season revenue outcomes",
-        f"{beat:.0%} of simulated seasons reach the {ui.money(target)} target",
-        help="The target is the plan's median revenue plus 4%.",
+        "销售季营收分布",
+        f"{beat:.0%} 的模拟销售季达到 {ui.money(target)} 的营收目标",
+        help="营收目标为基准计划营收中位数上浮 4%。",
     )
     with st.skeleton(height=CARD_HEIGHT):
         outcomes_chart(levers)
 with tornado_col.container(border=True, height="stretch"):
     ui.card_header(
-        "What moves profit",
-        "Median profit change when each lever moves down or up",
-        help="Price ±5 pts, promo ±10 pts, marketing ×0.5 / ×1.5, supply ±15 pts. "
-        "Every run uses the same simulated futures, so the differences come from "
-        "the levers alone.",
+        "影响利润的因素",
+        "上调或下调各项参数后，利润中位数的变化",
+        help=(
+            "价格 ±5 个百分点，促销折扣 ±10 个百分点，营销预算 ×0.5 / ×1.5，"
+            "供货比例 ±15 个百分点。每次测试使用相同的随机样本来衡量参数变化的影响。"
+        ),
     )
     with st.skeleton(height=CARD_HEIGHT):
         tornado_chart(levers)

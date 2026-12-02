@@ -207,7 +207,7 @@ def expected_demand(product: Product, weeks: pd.DatetimeIndex) -> np.ndarray:
     return product.base_units * _seasonality(product, weeks) * _trend(product, weeks)
 
 
-@st.cache_data(ttl="1h", show_spinner="Loading sales history...")
+@st.cache_data(ttl="1h", show_spinner="正在加载历史销量…")
 def load_history(product: str) -> pd.DataFrame:
     """Weekly units and revenue over the last 78 weeks, including last year's promos."""
     time.sleep(SIMULATED_LATENCY_S)

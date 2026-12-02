@@ -1,0 +1,154 @@
+<script>
+(() => {
+    // The pinned Streamlit frontend does not expose an app locale setting.
+    document.currentScript.textContent = "";
+    const installed = Symbol.for("cairn.streamlit.zh");
+    if (window[installed]) return;
+    window[installed] = true;
+    document.documentElement.lang = "zh-CN";
+
+    const labels = new Map(Object.entries({
+        "About": "关于",
+        "and": "和",
+        "Also record audio": "同时录制音频",
+        "App Logo": "应用标志",
+        "App pages": "页面导航",
+        "Are you sure you want to clear the app's function caches?": "确定要清除应用的函数缓存吗？",
+        "Auto rerun": "自动重新运行",
+        "Button action menu": "操作菜单",
+        "Cancel": "取消",
+        "Cancel (Escape)": "取消（退出键）",
+        "Cancel recording": "取消录制",
+        "Clear cache": "清除缓存",
+        "Clear caches": "清除缓存",
+        "Clear selection": "清除选择",
+        "Close": "关闭",
+        "Close fullscreen": "退出全屏",
+        "Close Search": "关闭搜索",
+        "Collapse sidebar": "收起侧栏",
+        "Column visibility": "列可见性",
+        "Copy column name": "复制列名",
+        "Copy link": "复制链接",
+        "Dark": "深色",
+        "Dataframe column menu": "表格列菜单",
+        "Deploy": "部署",
+        "Deploy now": "立即部署",
+        "Deploy on your own hardware or cloud service": "部署到自己的硬件或云服务",
+        "Deploy this app using...": "选择应用部署方式",
+        "Deploy unlimited private apps with role-based sharing": "部署不限数量的私有应用，并按角色共享",
+        "Deploy unlimited public apps": "部署不限数量的公开应用",
+        "Dismiss": "关闭",
+        "Download": "下载",
+        "Download as CSV": "下载表格文件",
+        "Download as PNG": "下载图片",
+        "Expand sidebar": "展开侧栏",
+        "Enterprise-level security, support, and fully managed infrastructure": "企业级安全与支持，以及全托管基础设施",
+        "Explore and learn from Streamlit’s community and popular apps": "浏览 Streamlit 社区和热门应用，学习使用经验",
+        "For community, always free": "面向社区，永久免费",
+        "For custom deployment": "用于自定义部署",
+        "For enterprise": "面向企业",
+        "For personal hobbies and learning": "适合个人项目与学习",
+        "Fullscreen": "全屏",
+        "Get help": "获取帮助",
+        "Help": "帮助",
+        "Hide column": "隐藏列",
+        "Integrate with Snowflake’s full data stack": "与 Snowflake 数据平台集成",
+        "Learn more": "了解更多",
+        "Light": "浅色",
+        "Link to heading": "标题链接",
+        "Main menu": "主菜单",
+        "Navigate to home page": "返回首页",
+        "Next Result": "下一个结果",
+        "Notifications": "通知",
+        "Open": "展开",
+        "Other platforms": "其他平台",
+        "Previous Result": "上一个结果",
+        "Print": "打印",
+        "Record screen": "录制屏幕",
+        "Report a bug": "报告问题",
+        "Rerun": "重新运行",
+        "Running...": "正在运行…",
+        "Search": "搜索",
+        "Set up and maintain your own authentication, resources, and costs": "自行配置身份验证、管理资源和控制费用",
+        "Show chart": "查看图表",
+        "Show data": "查看数据",
+        "Show/hide columns": "显示或隐藏列",
+        "Sidebar": "侧栏",
+        "Skip to main content": "跳到主要内容",
+        "Stop": "停止",
+        "Stop recording": "停止录制",
+        "Start trial": "开始试用",
+        "System": "跟随系统",
+        "Theme": "主题",
+        "This will remove all cached entries from functions using": "此操作会清除以下装饰器所缓存的全部函数结果",
+        "View fullscreen": "全屏查看",
+    }));
+    const attributes = ["aria-label", "aria-description", "alt", "title", "placeholder"];
+    const labeled = attributes.map(name => "[" + name + "]").join(",");
+    const framework = [
+        '[data-testid="stHeader"]', '[data-testid="stStatusWidget"]',
+        '[role="menuitem"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]',
+        '[role="tooltip"]', '[role="dialog"]', '[data-baseweb="popover"]',
+        '[data-testid="stElementToolbar"]', '[data-testid="stSkipToContent"]',
+    ].join(",");
+
+    function translate(value) {
+        if (labels.has(value)) return labels.get(value);
+        if (value.startsWith("Help for ")) return value.slice(9) + "的帮助";
+        const separator = value.indexOf(": ");
+        const action = labels.get(value.slice(0, separator));
+        if (separator > 0 && action) return action + "：" + value.slice(separator + 2);
+        return value.replace(/^(.+?) — (start|end)(?= |$)/, (_, name, endpoint) => (
+            name + (endpoint === "start" ? "起始值" : "结束值")
+        ));
+    }
+
+    function localizeAttributes(element) {
+        if (element.closest('[role="gridcell"]')) return;
+        for (const name of attributes) {
+            const value = element.getAttribute(name);
+            if (!value) continue;
+            const translated = translate(value);
+            if (translated !== value) element.setAttribute(name, translated);
+        }
+    }
+
+    function localizeText(node) {
+        if (!node.parentElement?.closest(framework)) return;
+        const value = node.data.trim();
+        const translated = translate(value);
+        if (translated !== value) node.data = node.data.replace(value, translated);
+    }
+
+    function localizeTree(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            localizeText(node);
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        localizeAttributes(node);
+        node.querySelectorAll(labeled).forEach(localizeAttributes);
+        const roots = node.closest(framework) ? [node] : node.querySelectorAll(framework);
+        for (const root of roots) {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) localizeText(walker.currentNode);
+        }
+    }
+
+    const observerOptions = {
+        subtree: true, childList: true, characterData: true,
+        attributes: true, attributeFilter: attributes,
+    };
+    const observer = new MutationObserver(records => {
+        observer.disconnect();
+        for (const record of records) {
+            if (record.type === "attributes") localizeAttributes(record.target);
+            else if (record.type === "characterData") localizeText(record.target);
+            else record.addedNodes.forEach(localizeTree);
+        }
+        observer.observe(document.body, observerOptions);
+    });
+    localizeTree(document.body);
+    observer.observe(document.body, observerOptions);
+})();
+</script>

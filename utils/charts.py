@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 import streamlit as st
-from utils import model
+from utils import i18n, model
 
 LEGEND = {"top": 0, "right": 6, "icon": "roundRect", "itemGap": 16}
 
@@ -47,21 +47,26 @@ def fan_chart(
     weekly = forecast.weekly
     column = "units" if metric == "Units" else "revenue"
     recent = history.tail(26)
+    actual = "实际值"
+    previous = "去年同期"
+    supply_label = "供货量"
+    range_80 = "80% 区间"
+    range_50 = "50% 区间"
     last_year = history.set_index("week")[column].reindex(
         weekly["week"] - pd.Timedelta(weeks=52)
     )
     quantiles = {f"P{q}": weekly[f"{column}_p{q}"] for q in (10, 25, 50, 75, 90)}
     data = pd.concat(
         [
-            pd.DataFrame({"week": recent["week"], "Actual": recent[column]}),
+            pd.DataFrame({"周起始日": recent["week"], actual: recent[column]}),
             pd.DataFrame(
                 {
-                    "week": weekly["week"],
-                    "Last year": last_year.to_numpy(),
+                    "周起始日": weekly["week"],
+                    previous: last_year.to_numpy(),
                     **quantiles,
-                    "80% range": quantiles["P90"] - quantiles["P10"],
-                    "50% range": quantiles["P75"] - quantiles["P25"],
-                    "Supply": weekly["supply"] if column == "units" else np.nan,
+                    range_80: quantiles["P90"] - quantiles["P10"],
+                    range_50: quantiles["P75"] - quantiles["P25"],
+                    supply_label: weekly["supply"] if column == "units" else np.nan,
                 }
             ),
         ],
@@ -74,7 +79,7 @@ def fan_chart(
         return {
             "type": "line",
             "name": name,
-            "encode": {"x": "week", "y": y},
+            "encode": {"x": "周起始日", "y": y},
             "showSymbol": False,
             "smooth": 0.25,
             "itemStyle": {"color": color},
@@ -89,7 +94,7 @@ def fan_chart(
                 "type": "line",
                 "name": name,
                 "stack": name,
-                "encode": {"x": "week", "y": lower},
+                "encode": {"x": "周起始日", "y": lower},
                 "smooth": 0.25,
                 "lineStyle": {"width": 0},
             },
@@ -98,7 +103,7 @@ def fan_chart(
                 "type": "line",
                 "name": name,
                 "stack": name,
-                "encode": {"x": "week", "y": name},
+                "encode": {"x": "周起始日", "y": name},
                 "smooth": 0.25,
                 "lineStyle": {"width": 0},
                 "itemStyle": {"color": forecast_color},
@@ -108,13 +113,13 @@ def fan_chart(
 
     marks: dict[str, Any] = {
         "type": "line",
-        "name": "Marks",
+        "name": "标记",
         "data": [],
         "markLine": {
             "silent": True,
             "symbol": "none",
             "lineStyle": {"type": "dashed", "color": theme("grayColor")},
-            "label": {"formatter": "Today", "position": "insideEndTop"},
+            "label": {"formatter": "预测起点", "position": "insideEndTop"},
             "data": [{"xAxis": model.AS_OF.isoformat()}],
         },
     }
@@ -123,7 +128,7 @@ def fan_chart(
         marks["markArea"] = {
             "silent": True,
             "itemStyle": {"color": forecast_color, "opacity": 0.08},
-            "label": {"formatter": "Promo", "position": "top"},
+            "label": {"formatter": "促销期", "position": "top"},
             "data": [
                 [
                     {"xAxis": weekly["week"].iloc[start].isoformat()},
@@ -135,21 +140,24 @@ def fan_chart(
                 ]
             ],
         }
-    median = line("Median forecast", "P50", forecast_color, width=2.5)
+    median_label = "预测中位数"
+    median = line(median_label, "P50", forecast_color, width=2.5)
     # The tooltip lists the bands' quantiles with the median.
     median["encode"]["tooltip"] = ["P90", "P75", "P50", "P25", "P10"]
     series = [
-        line("Actual", "Actual", theme("textColor"), opacity=0.75),
-        line("Last year", "Last year", theme("grayColor"), type="dashed", width=1.5),
-        *band("80% range", "P10", 0.14),
-        *band("50% range", "P25", 0.18),
+        line(actual, actual, theme("textColor"), opacity=0.75),
+        line(previous, previous, theme("grayColor"), type="dashed", width=1.5),
+        *band(range_80, "P10", 0.14),
+        *band(range_50, "P25", 0.18),
         median,
     ]
-    legend = ["Actual", "Last year", "Median forecast"]
+    legend = [actual, previous, median_label]
     if column == "units":
-        supply = line("Supply", "Supply", supply_color, type="dotted", width=1.5)
+        supply = line(
+            supply_label, supply_label, supply_color, type="dotted", width=1.5
+        )
         series.append({**supply, "smooth": False, "step": "middle"})
-        legend.append("Supply")
+        legend.append(supply_label)
     series.append(marks)
     return {
         "dataset": {"source": data},
@@ -157,9 +165,13 @@ def fan_chart(
         "grid": {"left": 8, "right": 16, "top": 36, "bottom": 8, "containLabel": True},
         "tooltip": {
             "trigger": "axis",
-            "valueFormatter": "%,d units" if column == "units" else "dollar",
+            "valueFormatter": "%,d 件" if column == "units" else "dollar",
         },
-        "xAxis": {"type": "time", "splitLine": {"show": False}},
+        "xAxis": {
+            "type": "time",
+            "splitLine": {"show": False},
+            "axisLabel": {"formatter": "{M}月{d}日"},
+        },
         "yAxis": {
             "type": "value",
             **({} if column == "units" else {"axisLabel": {"formatter": "${value}"}}),
@@ -178,9 +190,9 @@ def outcome_histogram(outcomes: pd.DataFrame, target: float) -> dict[str, Any]:
     above = centers >= target
     data = pd.DataFrame(
         {
-            "revenue": labels,
-            "Above target": np.where(above, share, 0),
-            "Below target": np.where(above, 0, share),
+            "营收": labels,
+            "达到目标": np.where(above, share, 0),
+            "低于目标": np.where(above, 0, share),
         }
     )
     target_bin = labels[int(np.clip(np.searchsorted(edges, target) - 1, 0, 31))]
@@ -201,9 +213,7 @@ def outcome_histogram(outcomes: pd.DataFrame, target: float) -> dict[str, Any]:
                     "symbol": "none",
                     "lineStyle": {"type": "dashed", "color": theme("textColor")},
                     "label": {"formatter": "{b}", "position": "end"},
-                    "data": [
-                        {"name": f"Target ${target / 1e6:.2f}M", "xAxis": target_bin}
-                    ],
+                    "data": [{"name": f"目标 ${target / 1e6:.2f}M", "xAxis": target_bin}],
                 },
             },
             {
@@ -234,7 +244,7 @@ def tornado(sensitivity: pd.DataFrame) -> dict[str, Any]:
                 {
                     "value": value,
                     "label": {
-                        "formatter": f"{row[label_column]}  {_signed_money(value)}",
+                        "formatter": f"{i18n.lever_setting(row[label_column])}  {_signed_money(value)}",
                         "position": "right" if value > 0 else "left",
                     },
                 }
@@ -256,21 +266,21 @@ def tornado(sensitivity: pd.DataFrame) -> dict[str, Any]:
         },
         "yAxis": {
             "type": "category",
-            "data": rows["lever"].tolist(),
+            "data": [i18n.lever_name(lever) for lever in rows["lever"]],
             "axisTick": {"show": False},
             "axisLine": {"show": False},
         },
         "series": [
             {
                 "type": "bar",
-                "name": "Lever down",
+                "name": "下调",
                 "data": bars("low", "low_label"),
                 "barGap": "25%",
                 "label": {"show": True, "fontSize": 11},
             },
             {
                 "type": "bar",
-                "name": "Lever up",
+                "name": "上调",
                 "data": bars("high", "high_label"),
                 "label": {"show": True, "fontSize": 11},
                 "markLine": {
@@ -299,7 +309,7 @@ def price_curve(curve: pd.DataFrame, current: int) -> dict[str, Any]:
     """Median season profit at each price, with the current and best prices marked."""
     best = curve.loc[curve["profit"].idxmax()]
     now = curve.loc[curve["price_change"] == current].iloc[0]
-    data = curve.assign(profit=curve["profit"] / 1e6)[["price", "profit"]]
+    data = pd.DataFrame({"价格": curve["price"], "利润（百万美元）": curve["profit"] / 1e6})
     return {
         "dataset": {"source": data},
         "grid": {"left": 8, "right": 24, "top": 40, "bottom": 8, "containLabel": True},
@@ -323,8 +333,8 @@ def price_curve(curve: pd.DataFrame, current: int) -> dict[str, Any]:
         "series": [
             {
                 "type": "line",
-                "name": "Median season profit",
-                "encode": {"x": "price", "y": "profit", "tooltip": ["profit"]},
+                "name": "销售季利润中位数",
+                "encode": {"x": "价格", "y": "利润（百万美元）", "tooltip": ["利润（百万美元）"]},
                 "showSymbol": False,
                 "smooth": True,
                 "lineStyle": {"width": 2.5},
@@ -334,11 +344,11 @@ def price_curve(curve: pd.DataFrame, current: int) -> dict[str, Any]:
                     "symbol": "none",
                     "lineStyle": {"type": "dashed", "color": theme("grayColor")},
                     "label": {"formatter": "{b}", "position": "insideEndTop"},
-                    "data": [{"name": "Current", "xAxis": float(now["price"])}],
+                    "data": [{"name": "当前", "xAxis": float(now["price"])}],
                 },
                 "markPoint": {
                     "symbolSize": 44,
-                    "label": {"formatter": "Best", "fontSize": 10},
+                    "label": {"formatter": "最优", "fontSize": 10},
                     "data": [
                         {"coord": [float(best["price"]), float(best["profit"]) / 1e6]}
                     ],
@@ -359,14 +369,17 @@ def profit_surface(
     def pin(label: str, x: str, y: str) -> dict[str, Any]:
         return {"value": [x, y], "label": {"show": True, "formatter": label}}
 
+    data = surface[["price", "marketing", "profit"]].rename(
+        columns={"price": "相对标价", "marketing": "每周营销预算", "profit": "利润"}
+    )
     return {
-        "dataset": {"source": surface[["price", "marketing", "profit"]]},
+        "dataset": {"source": data},
         "grid": {"left": 8, "right": 8, "top": 8, "bottom": 56, "containLabel": True},
         "tooltip": {"valueFormatter": "dollar"},
         "xAxis": {
             "type": "category",
             "data": [f"{p:+d}%" for p in model.SURFACE_PRICES],
-            "name": "Price vs. list",
+            "name": "相对标价",
             "nameLocation": "middle",
             "nameGap": 28,
             "splitArea": {"show": False},
@@ -374,7 +387,7 @@ def profit_surface(
         "yAxis": {
             "type": "category",
             "data": [f"${s:g}k" for s in model.SURFACE_SPEND],
-            "name": "Marketing per week",
+            "name": "每周营销预算",
             "nameLocation": "middle",
             "nameGap": 52,
         },
@@ -391,15 +404,15 @@ def profit_surface(
             "bottom": 0,
             "itemHeight": 220,
             "itemWidth": 10,
-            "text": ["More profit", "Less"],
+            "text": ["利润较高", "较低"],
             "dimension": 2,
             "seriesIndex": 0,
         },
         "series": [
             {
                 "type": "heatmap",
-                "name": "Median season profit",
-                "encode": {"x": "price", "y": "marketing", "tooltip": ["profit"]},
+                "name": "销售季利润中位数",
+                "encode": {"x": "相对标价", "y": "每周营销预算", "tooltip": ["利润"]},
                 "selectedMode": "single",
                 # Gaps between the cells, in the page background color.
                 "itemStyle": {
@@ -409,15 +422,15 @@ def profit_surface(
             },
             {
                 "type": "scatter",
-                "name": "Markers",
+                "name": "标记",
                 "silent": True,
                 "tooltip": {"show": False},
                 "symbol": "pin",
                 "symbolSize": 40,
                 "label": {"fontSize": 10},
                 "data": [
-                    pin("Now", f"{nearest_price:+d}%", f"${nearest_spend:g}k"),
-                    pin("Best", best["price"], best["marketing"]),
+                    pin("当前", f"{nearest_price:+d}%", f"${nearest_spend:g}k"),
+                    pin("最优", best["price"], best["marketing"]),
                 ],
                 "z": 5,
             },
@@ -446,7 +459,7 @@ def scenario_boxplot(scenarios: list[tuple[str, np.ndarray]]) -> dict[str, Any]:
         "series": [
             {
                 "type": "boxplot",
-                "name": "Season profit (P5–P95)",
+                "name": "销售季利润（P5–P95）",
                 "colorBy": "data",
                 "data": boxes,
                 "boxWidth": [24, 56],
@@ -459,17 +472,21 @@ def scenario_boxplot(scenarios: list[tuple[str, np.ndarray]]) -> dict[str, Any]:
 def scenario_lines(weekly: pd.DataFrame) -> dict[str, Any]:
     """Median weekly units sold per scenario. ``weekly`` has one column per scenario."""
     return {
-        "dataset": {"source": weekly.reset_index()},
+        "dataset": {"source": weekly.rename_axis("周起始日").reset_index()},
         "legend": {**LEGEND, "type": "scroll"},
         "grid": {"left": 8, "right": 16, "top": 36, "bottom": 8, "containLabel": True},
-        "tooltip": {"trigger": "axis", "valueFormatter": "%,d units"},
-        "xAxis": {"type": "time", "splitLine": {"show": False}},
+        "tooltip": {"trigger": "axis", "valueFormatter": "%,d 件"},
+        "xAxis": {
+            "type": "time",
+            "splitLine": {"show": False},
+            "axisLabel": {"formatter": "{M}月{d}日"},
+        },
         "yAxis": {"type": "value"},
         "series": [
             {
                 "type": "line",
                 "name": name,
-                "encode": {"x": "week", "y": name},
+                "encode": {"x": "周起始日", "y": name},
                 "showSymbol": False,
                 "smooth": 0.25,
                 "lineStyle": {"width": 2},

@@ -27,17 +27,18 @@ fit the ``Product`` parameters from it.
 
 from pathlib import Path
 
-from utils import model, ui
+from utils import i18n, model, ui
 
 import streamlit as st
 
 st.set_page_config(
-    page_title="Cairn Demand lab",
+    page_title="需求预测实验室",
     page_icon=":material/model_training:",
     layout="wide",
 )
 
 STATIC = Path(__file__).parent / "static"
+st.html(STATIC / "streamlit-zh.html", unsafe_allow_javascript=True)
 logo_variant = "dark" if st.context.theme.type == "dark" else "light"
 st.logo(
     STATIC / f"logo-{logo_variant}.svg", icon_image=STATIC / "icon.svg", size="large"
@@ -47,19 +48,26 @@ page = st.navigation(
     [
         st.Page(
             "app_pages/forecast.py",
-            title="Forecast",
+            title="需求预测",
             icon=":material/insights:",
             default=True,
         ),
-        st.Page("app_pages/pricing.py", title="Pricing", icon=":material/sell:"),
+        st.Page(
+            "app_pages/pricing.py",
+            title="定价分析",
+            icon=":material/sell:",
+            url_path="pricing",
+        ),
         st.Page(
             "app_pages/scenarios.py",
-            title="Scenarios",
+            title="场景对比",
             icon=":material/compare_arrows:",
+            url_path="scenarios",
         ),
     ],
     position="top",
 )
+i18n.restore_shared_options()
 
 # The entrypoint draws the title, the product toolbar, and the levers, so every
 # page shares them. Each lever is bound to the URL.
@@ -67,32 +75,33 @@ with st.container(horizontal=True, vertical_alignment="center"):
     with st.container(gap=None):
         st.title(page.title, icon=page.icon, anchor=False)
         summary = st.empty()
-    save = st.button("Save scenario", icon=":material/bookmark_add:", key="save")
+    save = st.button("保存场景", icon=":material/bookmark_add:", key="save")
     st.button(
-        "Reset levers",
+        "重置参数",
         icon=":material/restart_alt:",
         type="tertiary",
         on_click=ui.reset_levers,
-        help="Back to the plan: list price, no promo, planned marketing and supply",
+        help="恢复基准计划的标价、营销预算和供货量，并取消促销。",
     )
 
 product = st.segmented_control(
-    "Product line",
+    "产品线",
     list(model.PRODUCTS),
     default="Jackets",
     required=True,
     key="product",
     bind="query-params",
     on_change=ui.reset_levers,
+    format_func=i18n.option_formatter("product"),
     label_visibility="collapsed",
 )
 plan = ui.plan_settings(product)
 item = model.PRODUCTS[product]
 
 with st.sidebar:
-    st.markdown("**Scenario levers**")
+    st.markdown("**场景参数**")
     st.slider(
-        "Price vs. list",
+        "相对标价",
         min_value=model.PRICE_RANGE[0],
         max_value=model.PRICE_RANGE[1],
         value=plan["price"],
@@ -100,72 +109,76 @@ with st.sidebar:
         format="%+d%%",
         key="price",
         bind="query-params",
-        help=f"List price is ${item.price:,.0f}.",
+        help=f"标价为 ${item.price:,.0f}。",
     )
     promo = st.slider(
-        "Promo discount",
+        "促销折扣",
         min_value=model.PROMO_RANGE[0],
         max_value=model.PROMO_RANGE[1],
         value=plan["promo"],
         step=5,
-        format="%d%% off",
+        format="减 %d%%",
         key="promo",
         bind="query-params",
     )
     st.select_slider(
-        "Promo weeks",
+        "促销周",
         model.WEEK_LABELS,
         value=plan["window"],
         key="window",
         bind="query-params",
         disabled=promo == 0,
-        help="Week starting dates. Black Friday falls in the week of Nov 23.",
+        format_func=i18n.option_formatter("window"),
+        help="日期为每周起始日。黑色星期五在 11 月 23 日当周。",
     )
     st.slider(
-        "Marketing per week",
+        "每周营销预算",
         min_value=model.MARKETING_RANGE[0],
         max_value=model.MARKETING_RANGE[1],
         value=plan["marketing"],
         step=2.5,
-        format="$%.1fk",
+        format="%.1f 千美元",
         key="marketing",
         bind="query-params",
-        help=f"The plan spends ${item.marketing:g}k per week.",
+        help=f"基准计划每周营销预算为 {item.marketing:g} 千美元。",
     )
     st.slider(
-        "Weekly supply",
+        "每周供货量",
         min_value=model.SUPPLY_RANGE[0],
         max_value=model.SUPPLY_RANGE[1],
         value=plan["supply"],
         step=5,
-        format="%d%% of plan",
+        format="计划的 %d%%",
         key="supply",
         bind="query-params",
-        help=f"The plan supplies {item.supply:,} units per week.",
+        help=f"基准计划每周供货 {item.supply:,} 件。",
     )
-    with st.expander("Model settings", icon=":material/tune:"):
+    with st.expander("模型设置", icon=":material/tune:"):
         st.segmented_control(
-            "Demand uncertainty",
+            "需求不确定性",
             list(model.UNCERTAINTY),
             default="Normal",
             required=True,
             key="uncertainty",
             bind="query-params",
+            format_func=i18n.option_formatter("uncertainty"),
         )
         st.segmented_control(
-            "Simulations",
+            "模拟次数",
             list(model.SIMULATIONS),
             default="5k",
             required=True,
             key="simulations",
             bind="query-params",
-            help="Simulated seasons per scenario. More is smoother and slower.",
+            format_func=i18n.option_formatter("simulations"),
+            help="每个场景模拟的销售季数量。次数越多，结果越平滑，计算也越久。",
         )
-    st.caption("The levers are saved in the URL, so you can share this scenario.")
+    st.caption("场景参数保存在网址中，可通过链接分享。")
 
 levers = ui.current_levers()
 summary.caption(
-    f"{item.description} · {levers.describe()} · 26 weeks from {model.AS_OF:%b %-d, %Y}"
+    f"{ui.product_description(product)} · {ui.describe_levers(levers)} · "
+    + f"自 {model.AS_OF.year} 年 {model.AS_OF.month} 月 {model.AS_OF.day} 日起，共 {model.HORIZON} 周"
 )
 if save:
     ui.save_scenario_dialog(levers)
