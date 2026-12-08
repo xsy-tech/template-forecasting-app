@@ -23,6 +23,11 @@ python -m pytest tests
 
 The first three commands set up an isolated environment with the app dependencies and test runner. Use the Streamlit preview wheel specified in `requirements.txt`. The last two commands launch the app and run the headless tests.
 
+## Database Provisioning
+
+- Database-backed features must use an existing database provisioned outside this project. The environment must supply the connection settings and any required credentials through external configuration, such as environment variables or deployment secrets.
+- Application code and project scripts must never create a database automatically, including a local database as a fallback. If the required connection configuration is missing or invalid, report a configuration error for the affected feature without exposing credentials.
+
 ## Coding Style
 
 Use four-space indentation, `snake_case` for functions and variables, `PascalCase` for classes, and `UPPER_SNAKE_CASE` for constants. Follow the surrounding type annotations. Reuse the existing `Levers` model and UI helpers when changing scenario controls so URL parameters and saved scenarios stay consistent.
