@@ -11,17 +11,24 @@ Cairn Demand lab is a Streamlit app that simulates demand and pricing for a fict
 
 ## Local Development
 
-Run these commands from the repository root.
+Run these commands from the repository root with Python 3.12.
 
 ```sh
 python3 -m venv ../forecasting-app-venv
 source ../forecasting-app-venv/bin/activate
 python -m pip install -r requirements.txt pytest
-python -m streamlit run streamlit_app.py
+(cd config/development && python -m streamlit run ../../streamlit_app.py)
 python -m pytest tests
 ```
 
-The first three commands set up an isolated environment with the app dependencies and test runner. Use the Streamlit preview wheel specified in `requirements.txt`. The last two commands launch the app and run the headless tests.
+The first three commands set up an isolated environment with the app dependencies and test runner. The last two commands launch the app and run the headless tests.
+
+## Deployment and Environment Configuration
+
+- Keep production container builds in the root `Dockerfile`. The image must start the app with the production profile, run as a non-root user, and report health through `/_stcore/health`. Keep `.dockerignore` aligned with the runtime files copied into the image.
+- Keep environment-specific defaults in `config/development/.streamlit/config.toml` and `config/production/.streamlit/config.toml`. Run Streamlit from the corresponding profile directory and keep shared theme settings in the app-level `.streamlit/config.toml`. Use development-only hot reload and detailed browser errors in the development profile.
+- Commit only non-sensitive defaults or placeholders. Inject credentials, database connection settings, and other environment-specific secrets at runtime. Keep local environment files and Streamlit secrets out of Git and the Docker build context.
+- Document local startup, image build and run commands, and the health check in `README.md`. Verify the documented local startup and the production container's health when changing deployment configuration.
 
 ## Database Provisioning
 
