@@ -11,6 +11,8 @@ Cairn Demand lab is a Streamlit app that simulates demand and pricing for a fict
 
 ## Local Development
 
+本地开发和容器中的服务统一监听 `0.0.0.0`，禁止将 `127.0.0.1` 用作监听地址。浏览器使用 `localhost`、宿主机 IP 或部署域名访问。
+
 Run these commands from the repository root with Python 3.12.
 
 ```sh
